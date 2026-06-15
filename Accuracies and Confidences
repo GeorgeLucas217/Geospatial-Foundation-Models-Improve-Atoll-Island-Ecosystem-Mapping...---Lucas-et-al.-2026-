@@ -18,8 +18,8 @@ library(broom)
 library(ggrepel)
 library(gridExtra)
 library(patchwork)
-setwd("//anufiles.anu.edu.au/anu/RSB/Home/u8441065/My Documents")
-classaccuracy<-read.csv("AlphaEarth Paper/accuracies.csv",header=TRUE)
+setwd("_______________")
+classaccuracy<-read.csv("_____________/accuracies.csv",header=TRUE)
 classaccuracy <- classaccuracy %>%
   filter(!is.na(accuracypercent)) #Filter NAs
 ############################ Per Class Accuracy ################################
