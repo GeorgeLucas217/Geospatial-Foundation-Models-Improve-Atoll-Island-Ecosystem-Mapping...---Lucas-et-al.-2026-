@@ -30,7 +30,7 @@ To prepare for the Per-class accuracy analysis, the confusion matrix must be ass
 This code generates graphs for producer's accuracy, confidence against producer's accuracy, confidence against the number of training points (per-class), and producer's accuracy against the number of training points (per class).
 
 ### 8 - Class Reduction Scenarios I-VI - Google Earth Engine:
-This code repeats the ecosystem classification conducted in step 5 on decreasing numbers of classes (for detail on the meanings of the different scenarios, please view the methods section of the manuscript). Separate codes are used for each scenario as this was found to be the most efficient approach. 
+This code repeats the ecosystem classification conducted in step 5 on decreasing numbers of classes (for detail on the meanings of the different scenarios, please view the methods section of the manuscript). Separate codes are used for each scenario as this was found to be the most efficient approach. For this step, it is easiest to simply copy and paste the overall accuracy values printed in the console for each scenario into a table with the headings 'scenario', 'noclasses' (number of classes), 'model' (alphaearth or sentinel), and 'accuracy' (overall accuracy).
 
 ### 9 - Class Reduction - RStudio:
 Finally, this code takes the overall accuracies calculated in step 8 and plots them.
