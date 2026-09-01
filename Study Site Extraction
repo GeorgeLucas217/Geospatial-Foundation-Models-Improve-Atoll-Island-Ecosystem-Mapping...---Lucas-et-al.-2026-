@@ -76,16 +76,18 @@ islands_sf <- islands_sf %>%
   filter(Area_ha >= 5) 
 #Filter reefs larger than 5000 ha 
 reefs_sf <- reefs_sf %>% 
-filter(Areaha <= 5000)
-#Make islands into points for analysis 
+  filter(Areaha <= 5000) %>% 
+  st_make_valid() %>%      # First, try to repair the geometry
+  st_buffer(dist = 0)     # Fallback: Rebuilds boundaries to force-close any gaps
+# Make islands into points for analysis 
 islands_point_sf <- islands_sf %>% 
-  st_as_sf(coords=c("lon_dd","lat_dd"),crs = 4326) 
-#Transform island points to coordinate reference system of reefs_sf 
-st_crs(reefs_sf) #Check coordinate reference systems 
-islands_point_sf <- st_transform(islands_point_sf,crs=st_crs(reefs_sf)) 
-st_crs(islands_point_sf) 
-#Find reefs that contain islands 
-reefs_containing_islands <- st_contains(reefs_sf, islands_point_sf) 
+  st_drop_geometry() %>%   # <--- CRITICAL FIX: Drops the corrupt polygon geometry
+  filter(!is.na(lon_dd) & !is.na(lat_dd)) %>% # Removes any rows where DMS parsing failed
+  st_as_sf(coords = c("lon_dd", "lat_dd"), crs = 4326) 
+# Transform island points to coordinate reference system of reefs_sf 
+islands_point_sf <- st_transform(islands_point_sf, crs = st_crs(reefs_sf)) 
+# Find reefs that contain islands 
+reefs_containing_islands <- st_contains(reefs_sf, islands_point_sf)
 #Filter for reefs that contain at least one island 
 reefs_with_islands <- reefs_sf[lengths(reefs_containing_islands) > 0 ,] 
 glimpse(reefs_with_islands) 
@@ -100,10 +102,15 @@ sampled_reefs <- reefs_with_islands %>%
 #Check result 
 glimpse(sampled_reefs) 
 ggplot() + 
-  geom_sf(data = sampled_reefs, fill = "red", color = "darkred", size = 1.2) + 
-theme_minimal() + 
-  labs( 
-    title = "Sampled Reefs with Islands" 
-  ) 
+  geom_sf(data=reefs_sf,fill='black',color='black',size=0.05)+
+  geom_sf(data = sampled_reefs, fill = "red", color = "red3", size = 6.0) + 
+  scale_x_continuous(breaks = seq(-0, 180, by = 0.5))+
+  theme_minimal() +
+# labs( 
+#    title = "Sampled Reefs with Islands" 
+#  )+
+  theme(axis.text.x  = element_text(angle=90,size=18,face="bold"),
+        axis.text.y  = element_text(size=18,face="bold"))
+
 #Export as shapefile 
 st_write(sampled_reefs, "sampled_reefs.shp") 
