@@ -1,0 +1,381 @@
+
+################################################################################.
+#                                   Set up                                     # ---------
+################################################################################.
+
+# Load packages
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(terra)
+library(tidyterra)
+library(ggplot2)
+library(ggspatial)
+
+library(beepr)
+
+# Set up file paths
+path <- list()
+path$wd <- getwd()
+# path$pred_maps <- file.path(path$wd, "data", "predicted maps")
+
+
+## Reclassification and metadata -----------------------------------------------
+class_mapping_vector <- c(
+  '0' = 'MT_2_1',
+  '1' = 'T_7_3',
+  '2' = 'T_7_4',
+  '3' = 'M_1_1',
+  '4' = 'FM_1_3',
+  '5' = 'F_2_2',
+  '6' = 'MFT_1_2',
+  '7' = 'MT_1_1',
+  '8' = 'MT_1_3',
+  '9' = 'MT_3_1',
+  '10' = 'M_1_3',
+  '11' = 'M_1_7',
+  '12' = 'M_2_1',
+  '13' = 'TF_1_3',
+  '14' = 'T_7_1'
+) 
+class_mapping_df <- data.frame(classification = 0:14,
+                               E_F_G_code = c('MT_2_1', 'T_7_3', 'T_7_4', 'M_1_1', 'FM_1_3', 'F_2_2', 'MFT_1_2',
+                                              'MT_1_1', 'MT_1_3', 'MT_3_1', 'M_1_3', 'M_1_7', 'M_2_1', 'TF_1_3', 'T_7_1'),
+                               EFG.code = c('MT2.1', 'T7.3', 'T7.4', 'M1.1', 'FM1.3', 'F2.2', 'MFT1.2',
+                                            'MT1.1', 'MT1.3', 'MT3.1', 'M1.3', 'M1.7', 'M2.1', 'TF1.3', 'T7.1')
+) 
+
+
+efg_metadata <- read.csv(file.path(path$wd, "Alyses stuff", "final", "efg_pixel_values.csv"))
+
+class_mapping_df <- class_mapping_df |>
+  left_join(efg_metadata, by = c("EFG.code" = "efg_code")) |>
+  mutate(classification = as.double(classification)) |>
+  select(-standalone_efg, -efg_pixel_value)
+
+
+
+## Load the rasters ----------------------------------------------------------
+f_ae   <- list.files(path$pred_maps, pattern = "AlphaEarth", full.names = TRUE)
+f_sent <- list.files(path$pred_maps, pattern = "Sentinel", full.names = TRUE)
+
+ras_ae_1 <- rast(f_ae[1])
+ras_ae_2 <- rast(f_ae[2])
+ras_ae_3 <- rast(f_ae[3])
+
+ras_ae_12 <- mosaic(x = ras_ae_1, y = ras_ae_2, fun = "modal")
+ras_ae_raw <- mosaic(x = ras_ae_12, y = ras_ae_3, fun = "modal")
+
+ras_sent_1 <- rast(f_sent[1])
+ras_sent_2 <- rast(f_sent[2])
+ras_sent_3 <- rast(f_sent[3])
+
+ras_sent_12 <- mosaic(x = ras_sent_1, y = ras_sent_2, fun = "modal")
+ras_sent_raw <- mosaic(x = ras_sent_12, y = ras_sent_3, fun = "modal")
+
+beep()
+
+
+## Load study bounds layers -------------
+islands_shp <- vect(file.path(path$wd, "data", "admin", "islands.shp"))
+islands_ras <- islands_shp |> rasterize(ras_ae_raw, field = 1)
+
+writeRaster(islands_ras, file.path("data", "intermediate", "islands_ras.tiff"))
+
+## Make out outside the islands -------------
+ras_ae <- ras_ae_raw |> mask(islands_ras)
+ras_sent <- ras_sent_raw |> mask(islands_ras)
+
+writeRaster(ras_ae, file.path("data", "final", "ras_ae.tiff"))
+writeRaster(ras_sent, file.path("data", "final", "ras_sent.tiff"))
+
+ras_ae <- rast(file.path(path$wd, "final", "ras_ae.tiff"))
+ras_sent <- rast(file.path(path$wd, "final", "ras_sent.tiff"))
+
+# clean up r environment
+rm(ras_ae_1, ras_ae_2, ras_ae_3,
+   ras_sent_1, ras_sent_2, ras_sent_3,
+   ras_ae_raw, ras_sent_raw)
+
+################################################################################.
+#                               Area analysis                                  # ---------
+################################################################################.
+
+## Total area of an ecosystem - AlphaEarth -------------------------------------
+poly_ae_combine <- as.polygons(ras_ae, aggregate = TRUE) # each ecosystem is one polygon
+poly_ae_combine$area_m <- poly_ae_combine |> expanse() # gives total area of ecosystems
+poly_ae_combine$area_km <- poly_ae_combine |> expanse(unit = "km") # gives total area of ecosystems
+poly_ae_combine$area_ha <- poly_ae_combine |> expanse(unit = "ha") # gives total area of ecosystems
+
+writeVector(poly_ae_combine, file.path("data", "intermediate", "poly_ae_mask.gpkg"), overwrite = TRUE)
+
+df_area_total_ae <- poly_ae_combine |>
+  as.data.frame() |>
+  left_join(class_mapping_df, by = c("classification" = "classification")) |>
+arrange(desc(area_m))
+write.csv(df_area_total_ae, file.path( "final", "EFG_area_total_ae.csv"), row.names = FALSE)
+df_area_total_ae <- read.csv(file.path( "final", "EFG_area_total_ae.csv"))
+
+## Total area of an ecosystem - Sent -------------------------------------
+poly_sent_combine <- as.polygons(ras_sent, aggregate = TRUE) # each ecosystem is one polygon
+poly_sent_combine$area_m <- poly_sent_combine |> expanse() # gives total area of ecosystems
+poly_sent_combine$area_km <- poly_sent_combine |> expanse(unit = "km") # gives total area of ecosystems
+poly_sent_combine$area_ha <- poly_sent_combine |> expanse(unit = "ha") # gives total area of ecosystems
+
+writeVector(poly_sent_combine, file.path("data", "intermediate", "poly_sent_mask.gpkg"), overwrite = TRUE)
+
+df_area_total_sent <- poly_sent_combine |>
+  as.data.frame() |>
+  left_join(class_mapping_df, by = c("classification" = "classification")) |>
+  arrange(desc(area_m))
+
+write.csv(df_area_total_sent, file.path("data", "final", "EFG_area_total_sent.csv"), row.names = FALSE)
+df_area_total_sent <- read.csv(file.path("data", "final", "EFG_area_total_sent.csv"))
+
+
+
+## Area of patches for each ecosystem - AlphaEarth -------------------------------------
+# loop through each class because its too big for R
+# To get the mean patch size, we need to get the total number of patches for each class, then divide the total area by the number of patches (already done).
+
+# Get unique landcover classes
+classes <- 0:14
+
+# Loop through each class individually
+patch_counts_list_ae <- lapply(classes, function(cls) {
+  # 1. Create a temporary binary mask for just ONE class
+  class_mask <- ras_ae == cls
+  class_mask[class_mask == 0] <- NA
+  
+  # 2. Run patches on the light single-class mask
+  p <- patches(class_mask, directions = 8, zeroAsNA = FALSE)
+  
+  # 3. Get total unique patch IDs for this class
+  # (minmax or unique is extremely fast)
+  num_patches <- length(unique(p)[,1])
+  
+  data.frame(classification = cls, patch_count = num_patches)
+})
+
+# Combine into single table
+df_patch_counts_ae <- bind_rows(patch_counts_list_ae)
+
+# Join with your existing total area dataframe
+df_mean_patch_area_ae <- df_patch_counts_ae |> 
+  left_join(df_area_total_ae, by = "classification") |> 
+  mutate(mean_area_m = area_m / patch_count,
+         mean_area_km = area_km / patch_count,
+         mean_area_ha = area_ha / patch_count)
+write.csv(df_mean_patch_area_ae, file.path("data", "final", "EFG_patch_size_ae.csv"), row.names = FALSE)
+# df_mean_patch_area_ae <- read.csv(file.path("data", "final", "EFG_patch_size_ae.csv"))
+
+
+
+
+## Area of patches for each ecosystem - Sent -------------------------------------
+
+
+# Get unique landcover classes
+classes <- 0:14
+
+# Loop through each class individually
+patch_counts_list_sent <- lapply(classes, function(cls) {
+  # 1. Create a temporary binary mask for just ONE class
+  class_mask <- ras_sent == cls
+  class_mask[class_mask == 0] <- NA
+  
+  # 2. Run patches on the light single-class mask
+  p <- patches(class_mask, directions = 8, zeroAsNA = FALSE)
+  
+  # 3. Get total unique patch IDs for this class
+  # (minmax or unique is extremely fast)
+  num_patches <- length(unique(p)[,1])
+  
+  df <- data.frame(classification = cls, patch_count = num_patches)
+write.csv(df, file.path("data", "intermediate", paste0("patch_counts_sent_class_", cls, ".csv")), row.names = FALSE)
+
+  df
+})
+
+# Combine into single table
+df_patch_counts_sent <- bind_rows(patch_counts_list_sent)
+
+# Join with your existing total area dataframe
+df_mean_patch_area_sent <- df_patch_counts_sent |> 
+  left_join(df_area_total_sent, by = "classification") |> 
+  mutate(mean_area_m = area_m / patch_count,
+         mean_area_km = area_km / patch_count,
+         mean_area_ha = area_ha / patch_count)
+write.csv(df_mean_patch_area_sent, file.path("data", "final", "EFG_patch_size_sent.csv"), row.names = FALSE)
+
+beep()
+
+
+## Compare patch mean area -------------------------------------
+# df_mean_patch_area_ae <- read.csv(file.path("data", "final", "EFG_patch_size_ae.csv"))
+# df_mean_patch_area_sent <- read.csv(file.path("data", "final", "EFG_patch_size_sent.csv"))
+
+df_mean_patch_area_combined <- df_mean_patch_area_sent |>
+  select(classification, EFG.code, area_ha, patch_count, mean_area_ha) |>
+  left_join(df_mean_patch_area_ae |> select(classification, area_ha, patch_count, mean_area_ha), by = "classification", suffix = c("_sent", "_ae")) |>
+  mutate(
+    patch_count_diff = patch_count_sent - patch_count_ae,
+    area_ha_diff = area_ha_sent - area_ha_ae,
+    mean_area_ha_diff = mean_area_ha_sent - mean_area_ha_ae
+  )
+
+# Save
+write.csv(df_mean_patch_area_combined, file.path("data", "final", "EFG_patch_size_combined.csv"), row.names = FALSE)
+
+
+
+
+
+
+
+
+
+## Interpret the results and plot -------------------------------------
+
+df_mean_patch_area_combined <- read.csv(file.path("final", "EFG_patch_size_combined.csv"))
+
+# Interpretation
+df_mean_patch_area_combined
+# AlphaEarth consistently predicted larger patches across all EFGs
+# AlphaEarth predicted larger areas of MT2.1 (diff = 729.36 ha), whereas Sentinel predicted larger areas of M1.7 (diff = 404.69ha), M1.3 (149.05ha), M2.1 (84.01ha) and T7.4 (82.10ha).
+
+df_mean_patch_area_combined <- df_mean_patch_area_combined |>
+  left_join(efg_metadata, by = c("EFG.code" = "efg_code")) |>
+  filter(efg_name != 'Intermittently closed and open lakes and lagoons')
+
+# Interpret the results and plot -------------------------------------
+
+
+
+df_mean_patch_area_combined <- read.csv(file.path("Alyses stuff", "final", "EFG_patch_size_combined.csv"))
+
+
+
+# Interpretation
+
+
+
+df_mean_patch_area_combined
+
+
+
+# AlphaEarth consistently predicted larger patches across all EFGs
+
+# AlphaEarth predicted larger areas of MT2.1 (diff = 729.36 ha), whereas Sentinel predicted larger areas of M1.7 (diff = 404.69ha), M1.3 (149.05ha), M2.1 (84.01ha) and T7.4 (82.10ha).
+
+
+
+df_mean_patch_area_combined <- df_mean_patch_area_combined |>
+  left_join(efg_metadata, by = c("EFG.code" = "efg_code")) |>
+  filter(efg_name != 'Intermittently closed and open lakes and lagoons')
+
+
+
+plotting_data <- df_mean_patch_area_combined |>
+  select(-ends_with("_diff")) |>
+  pivot_longer(cols = c(ends_with("ae"), ends_with("sent")), names_to = "metrics", values_to = "value") |>
+  mutate(
+    metric_type = case_when(
+      str_detect(metrics, "^area_ha") ~ "Total area (ha)",
+      str_detect(metrics, "patch_count") ~ "Number of patches",
+      str_detect(metrics, "mean_area_ha") ~ "Mean patch area (ha)"
+    ),
+    source = case_when(
+      str_detect(metrics, "ae") ~ "AlphaEarth",
+      str_detect(metrics, "sent") ~ "Sentinel"
+    ))
+
+
+
+plotting_data_meanarea <- plotting_data |> filter(metric_type == "Mean patch area (ha)")
+plotting_data_numpatches <- plotting_data |> filter(metric_type == "Number of patches")
+plotting_data_totarea <- plotting_data |> filter(metric_type == "Total area (ha)")
+
+
+
+# Plot mean area ----------------------------------- -
+
+
+
+plot_meanarea <- ggplot(plotting_data_meanarea, aes(x = efg_name, y = value, fill = source)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(x = "", y = "Mean patch area (ha)", fill = "Data source") +
+  scale_fill_manual(values = c("AlphaEarth" = "#156082", "Sentinel" = "#E97132")) +
+  theme_bw() +
+  theme(axis.text.x = element_blank(),
+        legend.position = "none")
+
+
+
+# Plot total area ----------------------------------- -
+
+
+
+plot_totarea <- ggplot(plotting_data_totarea, aes(x = efg_name, y = value, fill = source)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(x = "", y = "Total area (ha)", fill = "Data source") +
+  scale_fill_manual(values = c("AlphaEarth" = "#156082", "Sentinel" = "#E97132")) +
+  theme_bw() +
+  theme(axis.text.x = element_blank(),
+        legend.position = "none")
+
+
+
+# Plot number of patches ----------------------------------- -
+
+
+
+plot_numpatches <- ggplot(plotting_data_numpatches, aes(x = efg_name, y = value, fill = source)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(x = "Ecosystem functional group (EFG)", y = "Number of patches", fill = "Data source") +
+  scale_fill_manual(values = c("AlphaEarth" = "#156082", "Sentinel" = "#E97132")) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        legend.position = "bottom")
+
+
+
+library(patchwork)
+plot_totarea / plot_meanarea /
+  
+  plot_numpatches + plot_layout(guides = "collect") & theme(legend.position = "bottom")
+
+################################################################################.
+#                             Pattern analysis                                # ---------
+################################################################################.
+install.packages('landscapemetrics')
+library(landscapemetrics)
+
+# requires map in metres
+# Maldives islands projection then should be UTM zone 43N, EPSG: 32643
+
+ras_ae_p <- ras_ae |> project("epsg:32643", method = "near")
+ras_sent_p <- ras_sent |> project("epsg:32643", method = "near")
+
+ras_ae_p2 <- ras_ae |> project("epsg:32643", method = "mode")
+ras_sent_p2 <- ras_sent |> project("epsg:32643", method = "mode")
+
+check_landscape(ras_ae_p)
+check_landscape(ras_sent_p)
+
+check_landscape(ras_ae_p2)
+check_landscape(ras_sent_p2)
+
+# Analysis options 
+lsm_c_ai() # Aggregation index. Equals 0 for maximally disaggregated and 100 for maximally aggregated classes.
+lsm_c_area_cv() # Coefficient of variation of patch area (Area and edge metric). Equals AREA_CV = 0 if all patches are identical in size. Increases, without limit, as the variation of patch areas increases.
+lsm_c_area_sd() # Standard deviation of patch area (Area and edge metric). Equals AREA_SD = 0 if all patches are identical in size. Increases, without limit, as the variation of patch areas increases.
+
+lsm_c_shape_mn() # Mean shape index. SHAPE describes the ratio between the actual perimeter of the patch and the square root of patch area.
+lsm_c_shape_cv() # Covariance of variation shape index (Shape metric). describes the ratio between the actual perimeter of the patch and the square root of patch area. Equals SHAPE_CV = 0 if all patches have an identical shape index. Increases, without limit, as the variation of the shape index increases.
+lsm_c_shape_sd() # Standard deviation shape index Equals SHAPE_SD = 0 if all patches have an identical shape index. Increases, without limit, as the variation of the shape index increases.
+
+lsm_l_ai() # Aggregation index. compare this for the two datasets. Equals SHAPE_MN = 1 if all patches are squares. Increases, without limit, as the shapes of patches become more complex.
+
+# Calculate a series of landscape level metrics
+ae_l_ai <- lsm_l_ai(ras_ae_p)
