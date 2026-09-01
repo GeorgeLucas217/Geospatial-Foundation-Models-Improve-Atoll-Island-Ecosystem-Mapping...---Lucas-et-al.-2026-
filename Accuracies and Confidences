@@ -18,8 +18,8 @@ library(broom)
 library(ggrepel)
 library(gridExtra)
 library(patchwork)
-setwd("_______________")
-classaccuracy<-read.csv("_____________/accuracies.csv",header=TRUE)
+setwd("________")
+classaccuracy<-read.csv("accuracies.csv",header=TRUE)
 classaccuracy <- classaccuracy %>%
   filter(!is.na(accuracypercent)) #Filter NAs
 ############################ Per Class Accuracy ################################
@@ -37,13 +37,13 @@ avg_accuracy <- classaccuracy %>%
   summarise(avg_acc = mean(accuracypercent, na.rm = TRUE))
 label_positions <- classaccuracy %>%
   group_by(efg) %>%
-  summarise(novalpoints_label = max(novalpoints, na.rm = TRUE), .groups = 'drop')
+  summarise(nopoints_label = max(nopoints, na.rm = TRUE), .groups = 'drop')
 ggplot(classaccuracy, aes(x=efg, y=accuracypercent, fill=model))+
   geom_col(position="dodge",width=0.7,colour='black')+
   #  geom_text(
   #    data = label_positions,
   #    aes(x = efg, y = max(classaccuracy$accuracypercent, na.rm = TRUE) * 1.05, # same height for all
-  #        label = paste0("n = ", round(novalpoints_label))),
+  #        label = paste0("n = ", round(nopoints_label))),
   #    size = 3.2,
   #    fontface = "bold",
   #    inherit.aes = FALSE
@@ -108,29 +108,29 @@ ggplot(classaccuracy, aes(x=efg, y=accuracypercent, fill=model))+
     legend.title=element_text(size=11,face="bold")
   )
 
-########################## Confidence vs Accuracy #############################
-confidence_sentinel<-read.csv("AlphaEarth Paper/Class_Confidences_Sentinel.csv",header=TRUE)
-confidence_sentinel<-confidence_sentinel %>%
+########################## Probability vs Accuracy #############################
+prob_sentinel<-read.csv("AlphaEarth Paper/probabilities/Class_Probabilities_Sentinel3.csv",header=TRUE)
+prob_sentinel<-prob_sentinel %>%
   mutate(source="Sentinel") #Add a source column
-confidence_alphaearth<-read.csv("AlphaEarth Paper/Class_Confidences_Alphaearth.csv",header=TRUE)
-confidence_alphaearth<-confidence_alphaearth %>%
-  mutate(source="alphaearth")
-head(confidence_sentinel)
-head(confidence_alphaearth)
+prob_google<-read.csv("AlphaEarth Paper/probabilities/Class_Probabilities_Google2.csv",header=TRUE)
+prob_google<-prob_google %>%
+  mutate(source="Google")
+head(prob_sentinel)
+head(prob_google)
 # Combine the Data
-confidence_combined<-bind_rows(confidence_sentinel,confidence_alphaearth)
+prob_combined<-bind_rows(prob_sentinel,prob_google)
 # Prepare Data
-confidence_combined$class_number<-as.factor(confidence_combined$class_number)
-confidence_combined$source<-as.factor(confidence_combined$source)
-head(confidence_combined)
-# Calculate average of max_confidence for every class_number
-average_confidences<-confidence_combined%>%
+prob_combined$class_number<-as.factor(prob_combined$class_number)
+prob_combined$source<-as.factor(prob_combined$source)
+head(prob_combined)
+# Calculate average of max_probability for every class_number
+average_probabilities<-prob_combined%>%
   group_by(class_number,source)%>%
   summarise(
-    average_max_confidence=mean(max_confidence,na.rm=TRUE),
+    average_max_probability=mean(max_probability,na.rm=TRUE),
     .groups='drop'
   )
-print(average_confidences)
+print(average_probabilities)
 # Rename class values
 class_mapping_vector <- c(
   '0' = 'MT_2_1',
@@ -149,15 +149,15 @@ class_mapping_vector <- c(
   '13' = 'TF_1_3',
   '14' = 'T_7_1'
 )
-average_confidences<-average_confidences %>%
+average_probabilities<-average_probabilities %>%
   mutate(
     class_number=recode(as.character(class_number), !!!class_mapping_vector)
   )
-print(average_confidences,n=28)
+print(average_probabilities,n=28)
 # Combine dataframes
 classaccuracy <- classaccuracy %>%
   mutate(model=recode(model,
-                      "alphaearth" = "ALPHAEARTH",
+                      "alphaearth" = "GOOGLE",
                       "sentinel" = "SENTINEL"))
 accuracy_to_combine <- classaccuracy %>%
   complete(efg, model, fill = list(value=0))
@@ -166,9 +166,9 @@ accuracy_to_combine_clean<-accuracy_to_combine%>%
     model = toupper(model)
   )
 print(accuracy_to_combine,n=30)
-average_confidences_clean <- average_confidences %>%
+average_probabilities_clean <- average_probabilities %>%
   mutate(source = toupper(source))
-combined_data<-average_confidences_clean %>%
+combined_data<-average_probabilities_clean %>%
   left_join(
     accuracy_to_combine_clean,
     by=c("class_number"="efg","source"="model")
@@ -176,10 +176,10 @@ combined_data<-average_confidences_clean %>%
 head(combined_data)
 combined_data$accuracypercent <- as.numeric(combined_data$accuracypercent)
 par(mfrow=c(1,3))
-# Plot confidence against Accuracy
+# Plot Probability against Accuracy
 paga<-ggplot(data=combined_data,aes(
   x=accuracypercent,
-  y=average_max_confidence,
+  y=average_max_probability,
   color=source
 ))+
   geom_text(
@@ -190,10 +190,10 @@ paga<-ggplot(data=combined_data,aes(
     check_overlap = TRUE
   )+
   scale_color_manual(
-    values=c("ALPHAEARTH"="#156082","SENTINEL"="#E97132"),
+    values=c("GOOGLE"="#156082","SENTINEL"="#E97132"),
     name="Predictor Layers:",
     labels=label_wrap_gen(width=15)
-    (c("ALPHAEARTH"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery"))
+    (c("GOOGLE"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery"))
   )+
   geom_point(size=2,alpha=0.7)+
   # geom_smooth(method="loess",se=FALSE, span=1)+
@@ -214,10 +214,10 @@ paga<-ggplot(data=combined_data,aes(
     legend.title=element_text(size=12,face="bold"),
     legend.text=element_text(size=10)
   )
-# Plot confidence against Number of Training Points
+# Plot Probability against Number of Training Points
 pagtp<-ggplot(data=combined_data,aes(
   x=notrainpoints,
-  y=average_max_confidence,
+  y=average_max_probability,
   color=source
 ))+
   geom_text(
@@ -228,10 +228,10 @@ pagtp<-ggplot(data=combined_data,aes(
     check_overlap = TRUE
   )+
   scale_color_manual(
-    values=c("ALPHAEARTH"="#156082","SENTINEL"="#E97132"),
+    values=c("GOOGLE"="#156082","SENTINEL"="#E97132"),
     name="Covariates:",
     # labels=label_wrap_gen(width=15)
-    # (c("ALPHAEARTH"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery")),
+    # (c("GOOGLE"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery")),
     guide="none"
   )+
   geom_point(size=2,alpha=0.7)+
@@ -266,10 +266,10 @@ aagtp<-ggplot(data=combined_data,aes(
     check_overlap = TRUE
   )+
   scale_color_manual(
-    values=c("ALPHAEARTH"="#156082","SENTINEL"="#E97132"),
+    values=c("GOOGLE"="#156082","SENTINEL"="#E97132"),
     name="Covariates:",
     # labels=label_wrap_gen(width=15)
-    # (c("ALPHAEARTH"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery")),
+    # (c("GOOGLE"="AlphaEarth Embeddings","SENTINEL"="Sentinel-2 Imagery")),
     guide="none"
   )+
   geom_point(size=2,alpha=0.7)+
@@ -297,21 +297,21 @@ grid.arrange(paga,pagtp,aagtp)
   plot_annotation(tag_levels = 'a', tag_suffix = ")") & 
   theme(legend.position = "top")
 # R squared Correlation
-# confidence against Accuracy
+# Probability against Accuracy
 r2_paga <- combined_data %>%
   group_by(source) %>%
-  do(model = lm(average_max_confidence ~ accuracypercent, data = .)) %>%
+  do(model = lm(average_max_probability ~ accuracypercent, data = .)) %>%
   mutate(R_squared = summary(model)$r.squared) %>%
   select(source, R_squared)
-print("R-squared: confidence vs. Accuracy")
+print("R-squared: Probability vs. Accuracy")
 print(r2_paga)
-# Confidence against Number of Training Points
+# Probability against Number of Training Points
 r2_pagtp <- combined_data %>%
   group_by(source) %>%
-  do(model = lm(average_max_confidence ~ notrainpoints, data = .)) %>%
+  do(model = lm(average_max_probability ~ notrainpoints, data = .)) %>%
   mutate(R_squared = summary(model)$r.squared) %>%
   select(source, R_squared)
-print("R-squared: Confidence vs. Training Points")
+print("R-squared: Probability vs. Training Points")
 print(r2_pagtp)
 # Accuracy against Number of Training Points
 r2_aagtp <- combined_data %>%
@@ -321,4 +321,3 @@ r2_aagtp <- combined_data %>%
   select(source, R_squared)
 print("R-squared: Accuracy vs. Training Points")
 print(r2_aagtp)
-
